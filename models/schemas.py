@@ -30,9 +30,9 @@ class NormalizedInput(BaseModel):
         default_factory=list,
         description="List of traveler interests passed from form options."
     )
-    transport_pref: Literal["flights", "trains", "any"] = Field(
-        default="any",
-        description="User transport preference."
+    transport_pref: Literal["flights", "any"] = Field(
+        default="flights",
+        description="User transport preference (flights-only V1)."
     )
     pace: Literal["relaxed", "moderate", "packed"] = Field(
         default="moderate",
@@ -42,12 +42,12 @@ class NormalizedInput(BaseModel):
 
 # ── Planner ──────────────────────────────────────────────────────────────────
 
-TransportMode = Literal["flights", "trains"]
+TransportMode = Literal["flights"]
 
 
 class SearchPlan(BaseModel):
     transport_modes: list[TransportMode] = Field(
-        description="Which transport modes to search. Narrowed from transport_pref (e.g. 'any' -> ['flights', 'trains'])."
+        description="Which transport modes to search. Narrowed from transport_pref (e.g. 'any' -> ['flights'])."
     )
     transport_priority: list[TransportMode] = Field(
         description="Priority order among chosen transport modes."
@@ -104,7 +104,6 @@ CriticTarget = Literal[
     "planner",
     "itinerary_builder",
     "search_flights",
-    "search_trains",
     "search_hotels",
     "search_activities",
     "get_weather",
@@ -121,7 +120,7 @@ class CriticAnalysis(BaseModel):
         default=None,
         description="New total budget in INR, only if the user states a new total (e.g. 'budget to 50000' -> 50000.0)."
     )
-    updated_transport_pref: Literal["flights", "trains", "any"] | None = Field(
+    updated_transport_pref: Literal["flights", "any"] | None = Field(
         default=None,
         description="New transport preference, only if the user asks to change it."
     )

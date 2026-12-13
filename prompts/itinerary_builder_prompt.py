@@ -24,7 +24,7 @@ Follow these steps in order:
 3. BUILD DAY-BY-DAY SCHEDULE
   - Exactly one day entry per date in `trip_dates`, in that order. Date is copied directly from `trip_dates`.
   - Each day has ONE `events` list mixing all types (transport, hotel_checkin, hotel_checkout, activity), sorted chronologically by time.
-  - Activity titles: Copy `name` EXACTLY into the event title. Put area, duration, and local notes in `details`. Never schedule the same activity twice.
+  - Activity titles: Copy `name` EXACTLY into the event title and copy `activity_id` onto the event object if present. Put area, duration, and local notes in `details`. Never schedule the same activity twice.
   - Geographic clustering: Group same-`area` activities on the same day to avoid wasting hours in cross-city transit.
   - Dining highlights: Mention at least one iconic local eatery, cafe, or regional dish in the activity details or as an evening highlight for each day.
   - Weather awareness: Schedule outdoor activities on clear/pleasant days; prioritize indoor heritage/markets during rain.

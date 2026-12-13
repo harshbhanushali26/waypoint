@@ -6,7 +6,7 @@ Runs on openai/gpt-oss-20b for high speed.
 """
 
 import logging
-from core.llm import AGENT_MAX_TOKENS, get_structured_llm
+from core.llm import AGENT_MAX_TOKENS, get_structured_llm, ainvoke_structured
 from core.logging import get_trip_logger
 from prompts.planner_prompt import PLANNER_SYSTEM_PROMPT, build_planner_user_message
 from models.schemas import SearchPlan
@@ -15,7 +15,7 @@ from graph.state import TripState
 logger = logging.getLogger(__name__)
 
 
-def planner_node(state: TripState) -> dict:
+async def planner_node(state: TripState) -> dict:
     log = get_trip_logger(logger, state["trip_id"])
     normalized_input = state["normalized_input"]
     user_message = build_planner_user_message(normalized_input)
@@ -32,10 +32,15 @@ def planner_node(state: TripState) -> dict:
         len(PLANNER_SYSTEM_PROMPT), len(user_message),
     )
 
-    response = structured_llm.invoke([
-        {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
-        {"role": "user", "content": user_message},
-    ])
+    response = await ainvoke_structured(
+        structured_llm,
+        [
+            {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
+            {"role": "user", "content": user_message},
+        ],
+        agent_name="planner",
+        log=log,
+    )
 
     log.debug("Planner token usage: %s", response["raw"].usage_metadata)
 

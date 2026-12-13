@@ -115,7 +115,7 @@ def _direction(leg: dict, index: int) -> str:
     return "outbound" if index == 0 else "return"
 
 
-def _resolve_legs(chosen, flights: list[dict], trains: list[dict], gaps: list[str]) -> list[dict]:
+def _resolve_legs(chosen, flights: list[dict], gaps: list[str]) -> list[dict]:
     resolved = []
     for i, leg in enumerate(chosen or []):
         if not isinstance(leg, dict):
@@ -125,12 +125,9 @@ def _resolve_legs(chosen, flights: list[dict], trains: list[dict], gaps: list[st
         if leg.get("flight_id"):
             rec = next((f for f in flights if f.get("flight_id") == leg["flight_id"]), None)
             out["mode"] = "flight"
-        elif leg.get("train_id"):
-            rec = next((t for t in trains if t.get("train_id") == leg["train_id"]), None)
-            out["mode"] = "train"
 
         if rec:
-            out.update(rec)    # price, times and codes come from the search result
+            out.update(rec)
         else:
             gaps.append("A selected transport option could not be matched to a search result, so its details are unverified.")
         out["leg"] = _direction(out if "direction" in out else leg, i)
@@ -151,14 +148,14 @@ def _transport_event(leg: dict, dest_city: str, origin_city: str, dates: list[st
     if day not in dates:
         day = dates[0] if direction == "outbound" else dates[-1]
 
-    word = "Train" if leg.get("mode") == "train" else "Flight"
+    word = "Flight"
     target = dest_city if direction == "outbound" else origin_city
 
-    number = leg.get("flight_number") or leg.get("train_number") or ""
-    carrier = leg.get("airline") or leg.get("train_name") or ""
+    number = leg.get("flight_number") or ""
+    carrier = leg.get("airline") or ""
     who = " ".join(p for p in (carrier, str(number)) if p)
-    frm = leg.get("departure_airport_name") or leg.get("departure_station_name") or leg.get("departure_city") or ""
-    to = leg.get("arrival_airport_name") or leg.get("arrival_station_name") or leg.get("arrival_city") or ""
+    frm = leg.get("departure_airport_name") or leg.get("departure_city") or ""
+    to = leg.get("arrival_airport_name") or leg.get("arrival_city") or ""
     route = f"{frm} to {to}" if frm and to else ""
     details = ": ".join(p for p in (who, route) if p)
 
@@ -189,6 +186,14 @@ def _price_index(activities: list[dict]) -> list[tuple[set[str], float]]:
         if a.get("name"):
             index.append((_tokens(a["name"]), _num(a.get("est_price_inr"))))
     return index
+
+
+def _id_price_map(activities: list[dict]) -> dict[str, float]:
+    return {
+        str(a["activity_id"]): _num(a.get("est_price_inr"))
+        for a in activities
+        if isinstance(a, dict) and a.get("activity_id")
+    }
 
 
 def _match_price(title: str, index) -> float:
@@ -232,7 +237,7 @@ def validator_node(state: TripState) -> dict:
 
     # 1. Hotel and transport: model picks, search results supply the facts
     hotel = _resolve_hotel(it.get("chosen_hotel"), state.get("hotels") or [], gaps)
-    legs = _resolve_legs(it.get("chosen_transport"), state.get("flights") or [], state.get("trains") or [], gaps)
+    legs = _resolve_legs(it.get("chosen_transport"), state.get("flights") or [], gaps)
     it["chosen_hotel"] = hotel
     it["chosen_transport"] = legs
 
@@ -303,12 +308,18 @@ def validator_node(state: TripState) -> dict:
     transport_cost = round(sum(_num(l.get("price")) for l in legs), 2)
     lodging_cost = round(_num(hotel.get("total_price")), 2)
 
-    index = _price_index(state.get("activities") or [])
+    raw_activities = state.get("activities") or []
+    id_prices = _id_price_map(raw_activities)
+    index = _price_index(raw_activities)
     activities_cost, unpriced = 0.0, 0
     for day in it["days"]:
         for ev in day["events"]:
             if ev.get("type") == "activity":
-                price = _match_price(ev.get("title", ""), index)
+                aid = ev.get("activity_id")
+                if aid and aid in id_prices:
+                    price = id_prices[aid]
+                else:
+                    price = _match_price(ev.get("title", ""), index)
                 if price <= 0:
                     unpriced += 1
                 activities_cost += price * num_travelers

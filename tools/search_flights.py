@@ -12,6 +12,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_excep
 from core.config import settings
 from tools._constants import resolve_airport, is_valid_iata
 from core.logging import get_trip_logger
+from core.byok import get_api_key
 
 logger = logging.getLogger(__name__)
 SERPAPI_BASE = "https://serpapi.com/search"
@@ -27,9 +28,10 @@ class FlightsAPIError(Exception):
     retry=retry_if_exception_type(httpx.HTTPError),
     reraise=True,
 )
-def _fetch_flights(params: dict) -> list[dict]:
+async def _fetch_flights(params: dict) -> list[dict]:
     """Calls SerpApi Google Flights, returns combined best + other flights."""
-    response = httpx.get(SERPAPI_BASE, params=params, timeout=30)
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.get(SERPAPI_BASE, params=params)
     response.raise_for_status()
     data = response.json()
 
@@ -80,9 +82,13 @@ def _normalize_flight(raw: dict, direction: str, currency: str) -> dict:
     }
 
 
-def search_flights(state: dict) -> dict:
+async def search_flights(state: dict) -> dict:
     """Tool node entry point for StateGraph."""
     log = get_trip_logger(logger, state.get("trip_id", "-"))
+
+    flights_key = get_api_key("serpapi_flights", settings.serpapi_flights_key)
+    if not flights_key:
+        return {"flights": [], "flights_note": "SERPAPI_FLIGHTS_KEY not configured."}
 
     if "flights" not in state.get("search_plan", {}).get("transport_modes", []):
         log.debug("search_flights: skipped — not in transport_modes")
@@ -132,11 +138,11 @@ def search_flights(state: dict) -> dict:
             "gl": "in",
             "adults": str(max(num_travelers, 1)),
             "type": "2",
-            "api_key": settings.serpapi_flights_key,
+            "api_key": flights_key,
         }
 
         log.debug("search_flights: outbound %s -> %s on %s", origin, destination, start_date)
-        raw_outbound = _fetch_flights(outbound_params)
+        raw_outbound = await _fetch_flights(outbound_params)
         flights = [_normalize_flight(f, "outbound", currency) for f in raw_outbound]
 
         if end_date and end_date != start_date:
@@ -147,7 +153,7 @@ def search_flights(state: dict) -> dict:
                 "outbound_date": end_date,
             }
             log.debug("search_flights: return %s -> %s on %s", destination, origin, end_date)
-            raw_return = _fetch_flights(return_params)
+            raw_return = await _fetch_flights(return_params)
             flights.extend([_normalize_flight(f, "return", currency) for f in raw_return])
 
         log.info("search_flights: found %d flights total", len(flights))

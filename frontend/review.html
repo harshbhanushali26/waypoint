@@ -13,7 +13,7 @@
 <body>
 
   <nav class="simple-nav">
-    <a href="form.html" class="wordmark">
+    <a href="landing.html" class="wordmark">
       <svg class="brand-mark-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="14" cy="18" r="9.5" stroke="#FAA12A" stroke-width="2.5" />
         <path d="M21 11L27 5" stroke="#FAA12A" stroke-width="2.5" stroke-linecap="round" />
@@ -44,13 +44,14 @@
     <div class="data-gap-notice" id="dataGapsNotice" style="display:none;"></div>
   </div>
 
-  <div id="mapContainer" class="itinerary-map"></div>
-
   <div class="review-layout">
-    <!-- Day cards -->
-    <div id="dayCards"></div>
+    <!-- Left column: Map + Day cards -->
+    <div>
+      <div id="mapContainer" class="itinerary-map"></div>
+      <div id="dayCards"></div>
+    </div>
 
-    <!-- Chat panel -->
+    <!-- Right column: Chat panel -->
     <div class="chat-panel">
       <h3>Refine your trip</h3>
 
@@ -69,7 +70,7 @@
 
       <div class="chat-input-row">
         <input type="text" id="chatInput" placeholder="e.g. Make it cheaper">
-        <button class="chat-send-btn" id="chatSendBtn">
+        <button class="chat-send-btn" id="chatSendBtn" aria-label="Send edit request">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         </button>
       </div>
@@ -92,8 +93,8 @@
 </div>
 
 <script src="js/app.js"></script>
-<script src="js/map-render.js?v=2"></script>
-<script src="js/itinerary-render.js?v=2"></script>
-<script src="js/review.js?v=2"></script>
+<script src="js/itinerary-render.js?v=3"></script>
+<script src="js/map-render.js?v=3"></script>
+<script src="js/review.js?v=3"></script>
 </body>
 </html>

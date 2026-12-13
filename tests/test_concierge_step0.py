@@ -70,7 +70,7 @@ def test_defaults_and_sanitization():
 
     assert norm["budget"] == 0.0, "Negative budget should clamp to 0.0"
     assert norm["num_travelers"] == 1, "0 travelers should default to 1"
-    assert norm["transport_pref"] == "any", "Invalid transport_pref should fallback to 'any'"
+    assert norm["transport_pref"] == "flights", "Invalid transport_pref should fallback to 'flights'"
     assert norm["pace"] == "moderate", "Invalid pace should fallback to 'moderate'"
     print("✅ Defaults & Sanitization: PASSED")
 

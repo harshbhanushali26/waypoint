@@ -13,7 +13,7 @@
 <body>
 
   <nav class="simple-nav">
-    <a href="form.html" class="wordmark">
+    <a href="landing.html" class="wordmark">
       <svg class="brand-mark-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="14" cy="18" r="9.5" stroke="#FAA12A" stroke-width="2.5" />
         <path d="M21 11L27 5" stroke="#FAA12A" stroke-width="2.5" stroke-linecap="round" />
@@ -37,14 +37,14 @@
       </div>
 
             <!-- Mid-Crash Recovery Banner -->
-      <div id="recoveryBanner" style="display: none; margin-bottom: 24px; padding: 18px 20px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 12px; text-align: center;">
-        <p id="recoveryMessage" style="color: #F87171; font-size: 0.95rem; margin-bottom: 12px; font-weight: 500;">
-          Planning paused due to a network interruption.
-        </p>
-        <button id="resumeBtn" type="button" class="btn-primary" style="padding: 10px 22px; font-size: 0.9rem; background: #F59E0B; color: #111116; border-radius: 8px; font-weight: 600; cursor: pointer; border: none; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.3);">
-          🔄 Resume from Checkpoint
-        </button>
-      </div>
+      <div id="recoveryBanner" class="recovery-banner">
+      <p id="recoveryMessage" class="recovery-message">
+        Planning paused due to a network interruption.
+      </p>
+      <button id="resumeBtn" type="button" class="btn-pill">
+        Resume from Checkpoint
+      </button>
+    </div>
 
       <div class="submit-error" id="pollError" style="display: none;"></div>
 
@@ -86,7 +86,7 @@
             <div class="status-icon">
               <div class="dot"></div>
             </div>
-            <div class="status-text">Searching flights, trains & hotels, checking budget...</div>
+            <div class="status-text">Searching flights, hotels & activities, checking budget...</div>
           </div>
           <div class="status-item pending" id="step-building_itinerary">
             <div class="status-icon">

@@ -18,7 +18,7 @@ os.environ.setdefault("SERPAPI_API_KEY", "serp_dummy_test_key_for_offline_evalua
 os.environ.setdefault("RAILRADAR_API_KEY", "rail_dummy_test_key_for_offline_evaluation")
 
 from agents.itinerary_builder import itinerary_builder_node
-from tools.search_trains import search_trains
+from tools.search_flights import search_flights
 
 
 async def test_async_node_signatures():
@@ -28,9 +28,8 @@ async def test_async_node_signatures():
     )
     print("✅ Itinerary Builder Async Coroutine Signature: PASSED")
 
-    assert inspect.iscoroutinefunction(search_trains), (
-        "search_trains must be an async coroutine function"
-    )
+    assert inspect.iscoroutinefunction(itinerary_builder_node)
+    assert inspect.iscoroutinefunction(search_flights)
     print("✅ Search Trains Async Coroutine Signature: PASSED")
 
 
@@ -70,7 +69,7 @@ def test_graph_compilation_with_async_nodes():
 
     compiled = build_graph(MemorySaver())
     assert "itinerary_builder" in compiled.nodes
-    assert "search_trains" in compiled.nodes
+    assert "search_flights" in compiled.nodes
     print("✅ StateGraph Compilation with Async Nodes: PASSED")
 
 

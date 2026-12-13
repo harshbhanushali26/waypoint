@@ -21,14 +21,17 @@ class Settings(BaseSettings):
     postgres_port: int = 5432
 
     # --- API keys ---
-    groq_api_key: str
-    tavily_api_key: str
+    groq_api_key: str = ""
+    tavily_api_key: str = ""
     openai_api_key: str | None = None
 
     # --- Tool API keys ---
     serpapi_flights_key: str = ""        # Account 1 — google_flights engine
     serpapi_hotels_key: str = ""         # Account 2 — google_hotels engine
-    railradar_api_key: str = ""          # Bearer token for api.railradar.in
+
+    # --- Hosting / Security ---
+    require_byok: bool = False
+    cors_origins: str = "http://127.0.0.1:5500,http://localhost:5500,http://localhost:8000"
 
     # --- Derived, not read from .env directly ---
     database_url: str = ""

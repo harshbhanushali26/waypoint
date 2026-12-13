@@ -302,7 +302,7 @@ function renderHotelStrip(itinerary) {
   if (!bar) return;
   let strip = document.getElementById('hotelStrip');
   const h = itinerary.chosen_hotel;
-  if (!h) { if (strip) strip.remove(); return; }
+  if (!h || !h.name) { if (strip) strip.remove(); return; }
 
   if (!strip) {
     strip = document.createElement('div');

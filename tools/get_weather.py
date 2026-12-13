@@ -75,7 +75,7 @@ def _wmo_to_condition(code: int) -> str:
     retry=retry_if_exception_type((httpx.HTTPError, WeatherAPIError)),
     reraise=True,
 )
-def _geo_code(city: str) -> tuple[float, float]:
+async def _geo_code(city: str) -> tuple[float, float]:
     """
     Resolves a destination string to (latitude, longitude).
     1. Strips country suffix ('Goa, India' -> 'Goa').
@@ -85,17 +85,17 @@ def _geo_code(city: str) -> tuple[float, float]:
     """
     clean_city = strip_country(city)
 
-    response = httpx.get(
-        OPEN_METEO_GEOCODING_URL,
-        params={
-            "name": clean_city,
-            "count": 50,
-            "language": "en",
-            "countryCode": "IN",
-            "format": "json",
-        },
-        timeout=15,
-    )
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.get(
+            OPEN_METEO_GEOCODING_URL,
+            params={
+                "name": clean_city,
+                "count": 50,
+                "language": "en",
+                "countryCode": "IN",
+                "format": "json",
+            },
+        )
     response.raise_for_status()
     data = response.json()
 
@@ -134,7 +134,7 @@ def _geo_code(city: str) -> tuple[float, float]:
     retry=retry_if_exception_type((httpx.HTTPError, WeatherAPIError)),
     reraise=True,
 )
-def _fetch_forecast(lat: float, lon: float, start_date: str, end_date: str) -> dict:
+async def _fetch_forecast(lat: float, lon: float, start_date: str, end_date: str) -> dict:
     """Fetches raw daily forecast fields from Open-Meteo for the date range."""
     params = {
         "latitude": lat,
@@ -146,7 +146,8 @@ def _fetch_forecast(lat: float, lon: float, start_date: str, end_date: str) -> d
         "format": "json",
     }
 
-    response = httpx.get(OPEN_METEO_FORECAST_URL, params=params, timeout=15)
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.get(OPEN_METEO_FORECAST_URL, params=params)
     response.raise_for_status()
     data = response.json()
 
@@ -184,7 +185,7 @@ def _normalize_forecast(daily: dict) -> list[dict]:
 
 # ── Tool Node Entry Point ──────────────────────────────────────────────────────
 
-def get_weather(state: dict) -> dict:
+async def get_weather(state: dict) -> dict:
     """
     Tool node entry point. Reads destination/dates from state.
     - If within 16 days: calls Open-Meteo forecast.
@@ -203,14 +204,14 @@ def get_weather(state: dict) -> dict:
 
     try:
         log.debug("get_weather: geocoding '%s'", destination)
-        lat, lon = _geo_code(destination)
+        lat, lon = await _geo_code(destination)
 
         start = date.fromisoformat(start_date_str)
         days_out = (start - date.today()).days
 
         if days_out <= MAX_FORECAST_DAYS_OUT:
             log.debug("get_weather: fetching live forecast for lat=%s lon=%s (days_out=%d)", lat, lon, days_out)
-            daily = _fetch_forecast(lat, lon, start_date_str, end_date_str)
+            daily = await _fetch_forecast(lat, lon, start_date_str, end_date_str)
             normalized = _normalize_forecast(daily)
             log.info("get_weather: fetched %d days of live forecast for %s", len(normalized), destination)
             return {"weather": normalized}

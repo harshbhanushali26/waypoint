@@ -9,13 +9,14 @@ import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from core.config import settings
-from core.llm import AGENT_MAX_TOKENS, get_structured_llm
+from core.llm import AGENT_MAX_TOKENS, get_structured_llm, ainvoke_structured
 from core.logging import get_trip_logger
 from models.schemas import ActivityCatalog
 from prompts.activity_extraction_prompt import (
     ACTIVITY_EXTRACTION_SYSTEM_PROMPT,
     build_activity_extraction_user_message,
 )
+from core.byok import get_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -37,23 +38,24 @@ class ActivitiesAPIError(Exception):
     retry=retry_if_exception_type(httpx.HTTPError),
     reraise=True,
 )
-def _fetch_search_results(query: str) -> list[dict]:
+async def _fetch_search_results(query: str) -> list[dict]:
     headers = {"Content-Type": "application/json"}
-    if settings.tavily_api_key and settings.tavily_api_key != "YOUR_TAVILY_API_KEY":
-        headers["Authorization"] = f"Bearer {settings.tavily_api_key}"
+    tavily_key = get_api_key("tavily", settings.tavily_api_key)
+    if tavily_key and tavily_key != "YOUR_TAVILY_API_KEY":
+        headers["Authorization"] = f"Bearer {tavily_key}"
     else:
         headers["X-Tavily-Access-Mode"] = "keyless"
 
-    response = httpx.post(
-        TAVILY_SEARCH_URL,
-        json={
-            "query": query,
-            "max_results": _RESULTS_PER_QUERY,
-            "search_depth": "basic",
-        },
-        headers=headers,
-        timeout=25,
-    )
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(
+            TAVILY_SEARCH_URL,
+            json={
+                "query": query,
+                "max_results": _RESULTS_PER_QUERY,
+                "search_depth": "basic",
+            },
+            headers=headers,
+        )
     response.raise_for_status()
     return response.json().get("results", [])
 
@@ -70,14 +72,14 @@ def _build_queries(destination: str, interests: list[str]) -> list[str]:
     ]
 
 
-def _fetch_all(queries: list[str], log) -> list[dict]:
+async def _fetch_all(queries: list[str], log) -> list[dict]:
     merged: list[dict] = []
     seen_urls: set[str] = set()
     failures: list[str] = []
 
     for query in queries:
         try:
-            results = _fetch_search_results(query)
+            results = await _fetch_search_results(query)
             for raw in results:
                 url = raw.get("url", "")
                 if url and url not in seen_urls:
@@ -100,7 +102,7 @@ def _fetch_all(queries: list[str], log) -> list[dict]:
     return merged
 
 
-def _extract_activities(
+async def _extract_activities(
     sources: list[dict], destination: str, interests: list[str], log
 ) -> list[dict]:
     capped_sources = sources[:_MAX_SOURCES_FOR_EXTRACTION]
@@ -117,11 +119,14 @@ def _extract_activities(
         capped_sources, destination, interests
     )
 
-    response = structured_llm.invoke(
+    response = await ainvoke_structured(
+        structured_llm,
         [
             {"role": "system", "content": ACTIVITY_EXTRACTION_SYSTEM_PROMPT},
             {"role": "user", "content": user_message},
         ],
+        agent_name="activity_extraction",
+        log=log,
     )
 
     if isinstance(response, dict) and "raw" in response:
@@ -132,11 +137,17 @@ def _extract_activities(
         log.error("search_activities: structured parsing failed. Raw response: %r", raw_msg)
         raise RuntimeError("Activity extraction output parsing failed")
 
-    return [a.model_dump() for a in response["parsed"].activities]
+    activities = []
+    for i, a in enumerate(response["parsed"].activities, start=1):
+        item = a.model_dump()
+        item["activity_id"] = f"ACT-{i:02d}"
+        activities.append(item)
+    return activities
 
 
-def _normalize_page(raw: dict) -> dict:
+def _normalize_page(raw: dict, idx: int = 1) -> dict:
     return {
+        "activity_id": f"ACT-{idx:02d}",
         "name": raw.get("title", "Local Attraction"),
         "category": "sightseeing",
         "area": None,
@@ -147,7 +158,7 @@ def _normalize_page(raw: dict) -> dict:
     }
 
 
-def search_activities(state: dict) -> dict:
+async def search_activities(state: dict) -> dict:
     log = get_trip_logger(logger, state.get("trip_id", "-"))
 
     normalized_input = state.get("normalized_input") or {}
@@ -160,13 +171,13 @@ def search_activities(state: dict) -> dict:
 
     queries = _build_queries(destination, interests)
     try:
-        sources = _fetch_all(queries, log)
+        sources = await _fetch_all(queries, log)
     except Exception as e:
         log.warning("search_activities: fetch failed — %s", e, exc_info=True)
         return {"activities": [], "activities_note": f"Activity search failed: {e}"}
 
     try:
-        activities = _extract_activities(sources, destination, interests, log)
+        activities = await _extract_activities(sources, destination, interests, log)
         if not activities:
             raise ActivitiesAPIError("Extraction returned 0 activities")
         log.info("search_activities: extracted %d activities from %d pages", len(activities), len(sources))
@@ -174,6 +185,6 @@ def search_activities(state: dict) -> dict:
     except Exception as e:
         log.warning("search_activities: extraction failed — degrading to raw pages — %s", e, exc_info=True)
         return {
-            "activities": [_normalize_page(r) for r in sources[:8]],
+            "activities": [_normalize_page(r, i) for i, r in enumerate(sources[:8], start=1)],
             "activities_note": f"Activity extraction degraded to source pages: {e}",
         }

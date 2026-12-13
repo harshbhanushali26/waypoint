@@ -8,7 +8,7 @@ Runs on openai/gpt-oss-120b.
 import logging
 import re
 from langgraph.types import Command
-from core.llm import AGENT_MAX_TOKENS, get_structured_llm
+from core.llm import AGENT_MAX_TOKENS, get_structured_llm, ainvoke_structured
 from core.logging import get_trip_logger
 from prompts.critic_prompt import CRITIC_SYSTEM_PROMPT, build_critic_user_message
 from models.schemas import CriticAnalysis
@@ -20,13 +20,12 @@ VALID_TARGETS = {
     "planner",
     "itinerary_builder",
     "search_flights",
-    "search_trains",
     "search_hotels",
     "search_activities",
     "get_weather",
 }
 SEARCH_TARGETS = VALID_TARGETS - {"planner", "itinerary_builder"}
-VALID_TRANSPORT = {"flights", "trains", "any"}
+VALID_TRANSPORT = {"flights", "any"}
 
 MIN_BUDGET = 1_000
 MAX_BUDGET = 10_000_000
@@ -65,11 +64,8 @@ def _extract_transport_pref(text: str) -> str | None:
     t = text.lower()
     if not _SWITCH.search(t) or _NEGATION.search(t):
         return None
-    wants_train = bool(re.search(r"\b(trains?|rail|railway)\b", t))
     wants_flight = bool(re.search(r"\b(flights?|fly|flying)\b", t))
-    if wants_train == wants_flight:      # neither, or both: let the LLM decide
-        return None
-    return "trains" if wants_train else "flights"
+    return "flights" if wants_flight else None
 
 
 def _extract_num_travelers(text: str) -> int | None:
@@ -79,7 +75,7 @@ def _extract_num_travelers(text: str) -> int | None:
 
 # ── Node ─────────────────────────────────────────────────────────────────────
 
-def critic_node(state: TripState) -> Command:
+async def critic_node(state: TripState) -> Command:
     log = get_trip_logger(logger, state["trip_id"])
 
     messages = state.get("messages") or []
@@ -104,10 +100,15 @@ def critic_node(state: TripState) -> Command:
         len(CRITIC_SYSTEM_PROMPT), len(user_msg),
     )
 
-    response = structured_llm.invoke([
-        {"role": "system", "content": CRITIC_SYSTEM_PROMPT},
-        {"role": "user", "content": user_msg},
-    ])
+    response = await ainvoke_structured(
+        structured_llm,
+        [
+            {"role": "system", "content": CRITIC_SYSTEM_PROMPT},
+            {"role": "user", "content": user_msg},
+        ],
+        agent_name="critic",
+        log=log,
+    )
 
     log.debug("Critic token usage: %s", response["raw"].usage_metadata)
 

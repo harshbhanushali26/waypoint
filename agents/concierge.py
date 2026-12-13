@@ -101,7 +101,7 @@ def concierge_node(state: TripState) -> dict:
 
     # 3. Sanitize options
     raw_pref = state.get("transport_pref", "any")
-    transport_pref = raw_pref if raw_pref in ("flights", "trains", "any") else "any"
+    transport_pref = raw_pref if raw_pref in ("flights", "any") else "flights"
 
     raw_pace = state.get("pace", "moderate")
     pace = raw_pace if raw_pace in ("relaxed", "moderate", "packed") else "moderate"

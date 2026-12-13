@@ -45,6 +45,6 @@ if (dayTabs.length) {
 // frontend/js/landing.js
 
 function loadSample(destinationKey) {
-  // Routes directly to final view with pre-loaded demo data
-  window.location.href = `final.html?sample=${destinationKey}`;
+  // Routes directly to review with pre-loaded demo data
+  window.location.href = `review.html?sample=${destinationKey}`;
 }

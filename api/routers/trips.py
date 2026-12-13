@@ -2,19 +2,23 @@
 api/routers/trips.py
 """
 
+import time
 import logging
 from datetime import date
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Header, Depends
 from langgraph.types import Command
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from core.logging import get_trip_logger
-from db.models import Trip
+from db.models import Trip, Itinerary
 from db.session import async_session_factory
+from collections import defaultdict
+from core.byok import set_byok_keys
+from core.config import settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -25,7 +29,41 @@ REVIEW_NODE = "human_review"   # must match the node name in graph/build_graph.p
 # In-process bookkeeping. Fine for one uvicorn worker; with several workers
 # these would need to live in the database instead.
 _running: set[str] = set()   # trips with a graph run in flight
-_failed: set[str] = set()    # trips whose last run raised
+
+_RATE_WINDOW_S = 60.0
+_RATE_MAX_CREATES = 10
+_ip_hits: dict[str, list[float]] = defaultdict(list)
+
+
+def _rate_limit(request: Request) -> None:
+    ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    recent = [t for t in _ip_hits[ip] if now - t < _RATE_WINDOW_S]
+    if len(recent) >= _RATE_MAX_CREATES:
+        raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute.")
+    recent.append(now)
+    _ip_hits[ip] = recent
+
+
+def _bind_byok(
+    x_groq_key: str | None = Header(default=None),
+    x_serpapi_flights_key: str | None = Header(default=None),
+    x_serpapi_hotels_key: str | None = Header(default=None),
+    x_tavily_key: str | None = Header(default=None),
+) -> None:
+    keys = {
+        "groq": x_groq_key or "",
+        "serpapi_flights": x_serpapi_flights_key or "",
+        "serpapi_hotels": x_serpapi_hotels_key or "",
+        "tavily": x_tavily_key or "",
+    }
+    if settings.require_byok and not all(keys.values()):
+        raise HTTPException(
+            status_code=400,
+            detail="API keys required: provide Groq, SerpApi Flights, SerpApi Hotels, and Tavily keys.",
+        )
+    set_byok_keys(keys)
+
 
 
 # ── Models ───────────────────────────────────────────────────────────────────
@@ -39,7 +77,7 @@ class TripCreateRequest(BaseModel):
     currency: str = "INR"
     num_travelers: int = Field(default=1, ge=1, le=20)
     interests: list[str] = Field(default_factory=list, max_length=12)
-    transport_pref: Literal["any", "flights", "trains"] = "any"
+    transport_pref: Literal["any", "flights"] = "flights"
     pace: Literal["relaxed", "moderate", "packed"] = "moderate"
 
     @field_validator("destination", "origin_city")
@@ -99,12 +137,20 @@ def _config(trip_id: str) -> dict:
     return {"configurable": {"thread_id": trip_id, "checkpoint_ns": ""}}
 
 
+async def _update_trip_status(trip_id: str, status: str) -> None:
+    """Persist trip lifecycle status to Postgres so it survives restarts."""
+    async with async_session_factory() as session:
+        await session.execute(
+            update(Trip).where(Trip.trip_id == trip_id).values(status=status)
+        )
+        await session.commit()
+
+
 def _claim(trip_id: str) -> None:
     """Mark a trip as running. Rejects a second run on the same thread."""
     if trip_id in _running:
         raise HTTPException(status_code=409, detail="This trip is already being processed.")
     _running.add(trip_id)
-    _failed.discard(trip_id)
 
 
 async def _run_graph(graph, trip_id: str, graph_input) -> None:
@@ -116,9 +162,15 @@ async def _run_graph(graph, trip_id: str, graph_input) -> None:
     log = get_trip_logger(logger, trip_id)
     try:
         await graph.ainvoke(graph_input, config=_config(trip_id))
+        snapshot = await graph.aget_state(_config(trip_id))
+        if snapshot.values and snapshot.values.get("status"):
+            await _update_trip_status(trip_id, snapshot.values["status"])
     except Exception:
         log.exception("Graph run failed")
-        _failed.add(trip_id)
+        try:
+            await _update_trip_status(trip_id, "failed")
+        except Exception:
+            log.exception("Failed to persist failed status to Postgres")
     finally:
         _running.discard(trip_id)
 
@@ -132,7 +184,7 @@ def _paused_for_review(snapshot) -> bool:
 
 # ── Routes ───────────────────────────────────────────────────────────────────
 
-@router.post("", response_model=TripCreateResponse)
+@router.post("", response_model=TripCreateResponse, dependencies=[Depends(_rate_limit), Depends(_bind_byok)])
 async def create_trip(payload: TripCreateRequest, background_tasks: BackgroundTasks, request: Request):
     trip_id = str(uuid4())
 
@@ -176,7 +228,11 @@ async def create_trip(payload: TripCreateRequest, background_tasks: BackgroundTa
 
 @router.get("/{trip_id}/status", response_model=TripStatusResponse)
 async def get_trip_status(trip_id: str, request: Request):
-    if trip_id in _failed:
+    async with async_session_factory() as session:
+        result = await session.execute(select(Trip).where(Trip.trip_id == trip_id))
+        trip = result.scalar_one_or_none()
+
+    if trip and trip.status in ("failed"):
         return TripStatusResponse(trip_id=trip_id, status="failed")
 
     graph = request.app.state.graph
@@ -184,18 +240,11 @@ async def get_trip_status(trip_id: str, request: Request):
 
     # Checkpoint not committed yet: fall back to the SQL row before giving up.
     if not snapshot.values:
-        async with async_session_factory() as session:
-            result = await session.execute(select(Trip).where(Trip.trip_id == trip_id))
-            trip = result.scalar_one_or_none()
-            if trip:
-                return TripStatusResponse(trip_id=trip_id, status=trip.status)
+        if trip:
+            return TripStatusResponse(trip_id=trip_id, status=trip.status)
         raise HTTPException(status_code=404, detail="Trip not found")
 
     status = snapshot.values.get("status", "planning")
-
-    # The saved status still reads "awaiting_review" for a moment after an
-    # edit or approval is accepted. Report the live state instead, so the
-    # frontend can't mistake the stale value for "done".
     if trip_id in _running and status == "awaiting_review":
         status = "revising"
 
@@ -206,18 +255,34 @@ async def get_trip_status(trip_id: str, request: Request):
 async def get_itinerary(trip_id: str, request: Request):
     graph = request.app.state.graph
     snapshot = await graph.aget_state(_config(trip_id))
-    if not snapshot.values or not snapshot.values.get("itinerary"):
-        raise HTTPException(status_code=404, detail="Itinerary not ready")
+    if snapshot.values and snapshot.values.get("itinerary"):
+        return {
+            "trip_id": trip_id,
+            "status": snapshot.values.get("status"),
+            "itinerary": snapshot.values.get("itinerary"),
+            "budget_analysis": snapshot.values.get("budget_analysis"),
+        }
 
-    return {
-        "trip_id": trip_id,
-        "status": snapshot.values.get("status"),
-        "itinerary": snapshot.values.get("itinerary"),
-        "budget_analysis": snapshot.values.get("budget_analysis"),
-    }
+    # Durable fallback: read finalized itinerary from Postgres if checkpoint is absent.
+    async with async_session_factory() as session:
+        row = (await session.execute(
+            select(Itinerary).where(Itinerary.trip_id == trip_id)
+        )).scalar_one_or_none()
+        if row:
+            trip = (await session.execute(
+                select(Trip).where(Trip.trip_id == trip_id)
+            )).scalar_one_or_none()
+            return {
+                "trip_id": trip_id,
+                "status": trip.status if trip else "finalized",
+                "itinerary": row.itinerary,
+                "budget_analysis": None,
+            }
+
+    raise HTTPException(status_code=404, detail="Itinerary not ready")
 
 
-@router.post("/{trip_id}/review")
+@router.post("/{trip_id}/review", dependencies=[Depends(_bind_byok)])
 async def submit_review(trip_id: str, payload: ReviewRequest, background_tasks: BackgroundTasks, request: Request):
     graph = request.app.state.graph
     snapshot = await graph.aget_state(_config(trip_id))
@@ -233,11 +298,12 @@ async def submit_review(trip_id: str, payload: ReviewRequest, background_tasks: 
     )
 
     _claim(trip_id)
+    await _update_trip_status(trip_id, "revising" if payload.action == "edit" else "finalizing")
     background_tasks.add_task(_run_graph, graph, trip_id, Command(resume=resume_payload))
     return {"trip_id": trip_id, "accepted": True}
 
 
-@router.post("/{trip_id}/resume")
+@router.post("/{trip_id}/resume", dependencies=[Depends(_bind_byok)])
 async def resume_trip(trip_id: str, background_tasks: BackgroundTasks, request: Request):
     """
     Continues a failed or interrupted run from its last checkpoint.
@@ -261,6 +327,7 @@ async def resume_trip(trip_id: str, background_tasks: BackgroundTasks, request: 
                 "message": f"Nothing to resume. The trip is {status}."}
 
     _claim(trip_id)
+    await _update_trip_status(trip_id, "planning")
     background_tasks.add_task(_run_graph, graph, trip_id, None)   # None = continue from checkpoint
     return {"trip_id": trip_id, "resumed": True, "resuming_from_node": next_nodes,
             "message": f"Resuming from {next_nodes}."}

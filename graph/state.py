@@ -26,7 +26,6 @@ class TripState(TypedDict):
     normalized_input: dict
     search_plan: dict
     flights: list[dict]
-    trains: list[dict]
     hotels: list[dict]
     activities: list[dict]
     weather: list[dict]
@@ -36,7 +35,6 @@ class TripState(TypedDict):
 
     # Tool diagnostics ("fail loud" notes) and the pacing marker
     flights_note: Optional[str]
-    trains_note: Optional[str]
     hotels_note: Optional[str]
     activities_note: Optional[str]
     weather_note: Optional[str]

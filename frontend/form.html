@@ -13,7 +13,7 @@
 <body>
 
   <nav class="simple-nav">
-    <a href="form.html" class="wordmark">
+    <a href="landing.html" class="wordmark">
       <svg class="brand-mark-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <circle cx="14" cy="18" r="9.5" stroke="#FAA12A" stroke-width="2.5" />
         <path d="M21 11L27 5" stroke="#FAA12A" stroke-width="2.5" stroke-linecap="round" />
@@ -120,7 +120,6 @@
             <select id="transportPref">
               <option value="any" selected>Any — let Waypoint decide</option>
               <option value="flights">Flights</option>
-              <option value="trains">Trains</option>
               <!-- <option value="buses">Buses</option>
               <option value="cars">Cars</option> -->
             </select>
@@ -199,7 +198,7 @@
               </svg></div>
             <span class="review-step-tag">1 · Destination & dates</span>
           </div>
-          <a onclick="backToForm()">Edit</a>
+          <button type="button" class="link-btn" onclick="backToForm()">Edit</button>
         </div>
         <div class="review-row"><span class="k">Destination</span><span class="v" id="rv-destination"></span></div>
         <div class="review-row"><span class="k">Origin</span><span class="v" id="rv-origin"></span></div>
@@ -216,11 +215,10 @@
                 <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
               </svg></div>
             <span class="review-step-tag">2 · Travel style</span>
-          </div><a onclick="backToForm()">Edit</a>
+          </div><button type="button" class="link-btn" onclick="backToForm()">Edit</button>
         </div>
         <div class="review-row"><span class="k">Interests</span><span class="v" id="rv-interests"></span></div>
         <div class="review-row"><span class="k">Transport</span><span class="v" id="rv-transport"></span></div>
-        <div class="review-row"><span class="k">Rental car</span><span class="v" id="rv-rental"></span></div>
         <div class="review-row"><span class="k">Pace</span><span class="v" id="rv-pace"></span></div>
       </div>
 
@@ -234,7 +232,7 @@
                 <path d="M6 15h4" />
               </svg></div>
             <span class="review-step-tag">3 · Budget</span>
-          </div><a onclick="backToForm()">Edit</a>
+          </div><button type="button" class="link-btn" onclick="backToForm()">Edit</button>
         </div>
         <div class="review-row"><span class="k">Total budget</span><span class="v" id="rv-budget"></span></div>
       </div>

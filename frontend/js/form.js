@@ -32,12 +32,12 @@ function validateAll() {
   const start = document.getElementById('startDate').value;
   const end = document.getElementById('endDate').value;
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const startDate = start ? new Date(start) : null;
+  const startDate = start ? new Date(`${start}T00:00:00`) : null;
   const startInvalid = !start || startDate < today;
   setInvalid('f-start', startInvalid);
   if (startInvalid) { ok = false; firstInvalid = firstInvalid || 'f-start'; }
 
-  const endDate = end ? new Date(end) : null;
+  const endDate = end ? new Date(`${end}T00:00:00`) : null;
   const oneDayMs = 24 * 60 * 60 * 1000;
   const errEnd = document.querySelector('#f-end .error');
 
@@ -94,9 +94,10 @@ function goToReview() {
   document.getElementById('rv-origin').textContent = s.origin_city;
   document.getElementById('rv-dates').textContent = `${fmtDate(s.start_date)} — ${fmtDate(s.end_date)}`;
   document.getElementById('rv-travelers').textContent = s.num_travelers;
-  document.getElementById('rv-interests').textContent = s.interests.length ? s.interests.join(', ') : 'None selected';
-  document.getElementById('rv-transport').textContent = s.transport_pref;
-  document.getElementById('rv-pace').textContent = s.pace;
+  const cap = str => str ? str.charAt(0).toUpperCase() + str.slice(1) : '';
+  document.getElementById('rv-interests').textContent = s.interests.length ? s.interests.map(cap).join(', ') : 'None selected';
+  document.getElementById('rv-transport').textContent = s.transport_pref === 'any' ? 'Any (Waypoint decides)' : cap(s.transport_pref);
+  document.getElementById('rv-pace').textContent = cap(s.pace);
   document.getElementById('rv-budget').textContent = `₹${s.budget.toLocaleString('en-IN')}`;
 
   document.getElementById('formView').style.display = 'none';

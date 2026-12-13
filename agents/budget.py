@@ -10,7 +10,7 @@ import time
 import logging
 from datetime import date
 
-from core.llm import AGENT_MAX_TOKENS, get_structured_llm
+from core.llm import AGENT_MAX_TOKENS, get_structured_llm, ainvoke_structured
 from core.logging import get_trip_logger
 from graph.transport_utils import split_by_direction
 from prompts.budget_prompt import BUDGET_SYSTEM_PROMPT, build_budget_user_message
@@ -26,31 +26,21 @@ def _cheapest_leg(options: list[dict], price_key: str = "price") -> float | None
 
 
 def _cheapest_transport(state: dict) -> tuple[str | None, float]:
-    candidates = []
-    is_round_trip = state["normalized_input"]["start_date"] != state["normalized_input"]["end_date"]
-
-    for mode in ["flights", "trains"]:
-        options = state.get(mode, [])
-        if not options:
-            continue
-        grouped = split_by_direction(options)
-        outbound = _cheapest_leg(grouped["outbound"])
-        if outbound is None:
-            continue
-
-        if not is_round_trip:
-            candidates.append((mode, outbound))
-        else:
-            ret = _cheapest_leg(grouped["return"])
-            if ret is not None:
-                candidates.append((mode, outbound + ret))
-
-    if not candidates:
+    options = state.get("flights", [])
+    if not options:
         return None, 0.0
-    return min(candidates, key=lambda c: c[1])
+    grouped = split_by_direction(options)
+    outbound = _cheapest_leg(grouped["outbound"])
+    if outbound is None:
+        return None, 0.0
+    is_round_trip = state["normalized_input"]["start_date"] != state["normalized_input"]["end_date"]
+    if not is_round_trip:
+        return "flights", outbound
+    ret = _cheapest_leg(grouped["return"])
+    return ("flights", outbound + ret) if ret is not None else (None, 0.0)
 
 
-def budget_node(state: TripState) -> dict:
+async def budget_node(state: TripState) -> dict:
     log = get_trip_logger(logger, state["trip_id"])
     normalized_input = state["normalized_input"]
     budget = normalized_input["budget"]
@@ -78,6 +68,20 @@ def budget_node(state: TripState) -> dict:
     over_budget = estimated_total > budget
     overage = max(estimated_total - budget, 0.0)
 
+    if not over_budget:
+        log.info("Budget: within budget (%.2f <= %.2f); skipping LLM call", estimated_total, budget)
+        return {
+            "budget_analysis": {
+                "estimated_total": estimated_total,
+                "cost_breakdown": cost_breakdown,
+                "budget": budget,
+                "over_budget": False,
+                "overage_amount": 0.0,
+                "suggestions": [],
+            },
+            "status": "building_itinerary",
+        }
+
     state_slice = {
         "budget": budget,
         "currency": normalized_input["currency"],
@@ -100,12 +104,15 @@ def budget_node(state: TripState) -> dict:
         len(BUDGET_SYSTEM_PROMPT), len(user_message),
     )
 
-    response = structured_llm.invoke([
-        {"role": "system", "content": BUDGET_SYSTEM_PROMPT},
-        {"role": "user", "content": user_message},
-    ])
-
-    log.debug("Budget token usage: %s", response["raw"].usage_metadata)
+    response = await ainvoke_structured(
+        structured_llm,
+        [
+            {"role": "system", "content": BUDGET_SYSTEM_PROMPT},
+            {"role": "user", "content": user_message},
+        ],
+        agent_name="budget",
+        log=log,
+    )
 
     if response["parsed"] is None:
         log.error(
@@ -120,7 +127,7 @@ def budget_node(state: TripState) -> dict:
         "budget": budget,
         "over_budget": over_budget,
         "overage_amount": overage,
-        "suggestions": response["parsed"].suggestions if over_budget else [],
+        "suggestions": response["parsed"].suggestions,
     }
 
     log.info("Budget: estimated_total=%.2f, budget=%.2f", estimated_total, budget)

@@ -23,16 +23,15 @@ You do three things, in this order:
    - budget_tier is used downstream for BOTH transport mode selection AND
      hotel tier filtering — this decision matters beyond just this agent.
 
-2. DECIDE transport_modes (subset of ["flights", "trains"])
+2. DECIDE transport_modes (subset of ["flights"])
    - If transport_pref is a specific mode (not "any"): transport_modes should
-     normally be just that one mode ("flights" or "trains"). Respect the user's
+     normally be just that one mode ("flights"). Respect the user's
      explicit choice — do not override it based on budget_tier.
    - If transport_pref is "any": choose the mode(s) that make sense for
      budget_tier and the route. As a rough guide:
-       - tight budget -> favor trains over flights, unless the route has
-         no reasonable rail connection
-       - balanced budget -> flights and trains are both reasonable
-       - luxury budget -> flights, optionally trains for scenic legs
+       - tight budget -> flights
+       - balanced budget -> flights reasonable
+       - luxury budget -> flights
    - Only include a mode you actually want searched. Do not add extra modes
      "just in case" — every mode included means a real search call downstream.
 
@@ -96,10 +95,10 @@ Input:
 
 Output:
 {
-  "transport_modes": ["trains"],
-  "transport_priority": ["trains"],
+  "transport_modes": ["flights"],
+  "transport_priority": ["flights"],
   "budget_tier": "tight",
-  "reasoning": "6000 INR for a solo 3-day domestic trip is tight. Transport preference is 'any', so trains are prioritized as the cost-effective rail option."
+  "reasoning": "6000 INR for a solo 3-day domestic trip is tight. Transport preference is 'any', so flights are prioritized as the cost-effective rail option."
 }
 """
 

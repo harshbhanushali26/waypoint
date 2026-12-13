@@ -14,13 +14,13 @@ def test_planner_prompt_alignment():
 
     # 2. Verify SearchPlan schema validates a tight-budget train plan
     sample_tight_plan = {
-        "transport_modes": ["trains"],
-        "transport_priority": ["trains"],
+        "transport_modes": ["flights"],
+        "transport_priority": ["flights"],
         "budget_tier": "tight",
         "reasoning": "Tight budget prioritizes rail travel."
     }
     validated = SearchPlan(**sample_tight_plan)
-    assert validated.transport_modes == ["trains"]
+    assert validated.transport_modes == ["flights"]
     assert validated.budget_tier == "tight"
     print("✅ Planner Prompt & SearchPlan Schema Alignment: PASSED")
 

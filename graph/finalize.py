@@ -44,7 +44,7 @@ async def finalize_node(state: dict) -> dict:
     try:
         async with async_session_factory() as session:
             session: AsyncSession
-            session.add(
+            await session.merge(
                 Itinerary(
                     trip_id=trip_id,
                     itinerary=itinerary,

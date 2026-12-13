@@ -26,8 +26,8 @@ Route to exactly one of these three cases:
 
 2. target = [one or more tool node names]
    Use when the request needs NEW DATA the current search results don't
-   have. Valid tool node names: "search_flights", "search_trains",
-   "search_buses", "search_cars", "search_hotels", "search_activities",
+   have. Valid tool node names: "search_flights",
+  "search_hotels", "search_activities",
    "get_weather". A request can need more than one at once.
    Examples: "find a different hotel" -> ["search_hotels"]. "change
    destination slightly to include nearby towns" -> ["search_hotels",
@@ -42,7 +42,7 @@ Route to exactly one of these three cases:
    to be reconsidered from scratch: dates, budget, transport_pref, or
    destination itself (not just a nearby-area tweak).
    Examples: "actually I want to go a week later", "can we increase the
-   budget", "I'd rather take the train for everything".
+   budget", "find a cheaper flight".
 
 Pick the narrowest case that actually satisfies the request. Do not choose
 target = ["planner"] for something itinerary_builder or a tool node could

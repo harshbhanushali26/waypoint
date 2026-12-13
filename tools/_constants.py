@@ -21,21 +21,6 @@ INDIAN_AIRPORTS: dict[str, str] = {
     "jammu": "IXJ", "leh": "IXL", "aurangabad": "IXU", "shirdi": "SAG",
 }
 
-INDIAN_STATIONS: dict[str, str] = {
-    "ahmedabad": "ADI", "bengaluru": "SBC", "bangalore": "SBC", "bhopal": "BPL",
-    "bhubaneswar": "BBS", "chandigarh": "CDG", "chennai": "MAS", "coimbatore": "CBE",
-    "delhi": "DLI", "new delhi": "NDLS", "goa": "MAO", "madgaon": "MAO",
-    "vasco da gama": "VSG", "guwahati": "GHY", "hyderabad": "SC", "secunderabad": "SC",
-    "indore": "INDB", "jaipur": "JP", "kochi": "ERS", "ernakulam": "ERS",
-    "kolkata": "KOAA", "howrah": "HWH", "sealdah": "SDAH", "lucknow": "LKO",
-    "mumbai": "MMCT", "mumbai central": "MMCT", "cst": "CSMT", "nagpur": "NGP",
-    "patna": "PNBE", "pune": "PUNE", "raipur": "R", "ranchi": "RNC",
-    "thiruvananthapuram": "TVC", "trivandrum": "TVC", "vadodara": "BRC",
-    "varanasi": "BSB", "visakhapatnam": "VSKP", "surat": "ST", "vapi": "VAPI",
-    "bhuj": "BHUJ", "udaipur": "UDZ", "amritsar": "ASR", "jodhpur": "JU",
-    "agra": "AGC", "haridwar": "HW", "dehradun": "DDN", "gwalior": "GWL",
-    "mathura": "MTJ", "ujjain": "UJN", "ajmer": "AII", "shimla": "SML",
-}
 
 
 def strip_country(city_str: str) -> str:
@@ -59,10 +44,3 @@ def is_valid_iata(code: str) -> bool:
     return bool(code and len(code) == 3 and code.isalpha() and code.isupper())
 
 
-def resolve_station(city: str) -> str:
-    """
-    Resolves a city name to its Indian Railways station code.
-    Returns station code if found, or clean city name if not mapped.
-    """
-    clean = strip_country(city)
-    return INDIAN_STATIONS.get(clean.lower(), clean)

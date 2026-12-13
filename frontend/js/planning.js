@@ -151,12 +151,13 @@ function init() {
   const params = new URLSearchParams(window.location.search);
   const tripId = params.get('trip_id');
 
-  if (!tripId) {
+    if (!tripId) {
     const pollError = document.getElementById('pollError');
     if (pollError) {
-      pollError.textContent = 'No trip ID found in URL.';
+      pollError.innerHTML = 'No trip ID found in URL. <a href="form.html" style="color:inherit;text-decoration:underline;">Start a new trip</a>.';
       pollError.style.display = 'block';
     }
+    document.querySelectorAll('#statusView .card').forEach(c => { c.style.display = 'none'; });
     return;
   }
 

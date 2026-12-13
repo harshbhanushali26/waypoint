@@ -17,7 +17,6 @@ from agents.itinerary_builder import itinerary_builder_node
 from agents.critic import critic_node
 
 from tools.search_flights import search_flights
-from tools.search_trains import search_trains
 from tools.search_hotels import search_hotels
 from tools.search_activities import search_activities
 from tools.get_weather import get_weather
@@ -31,7 +30,6 @@ logger = logging.getLogger(__name__)
 # Active tool nodes for V1 (cars and buses pruned from graph execution)
 ACTIVE_TOOL_NODES = [
     ("search_flights", search_flights),
-    ("search_trains", search_trains),
     ("search_hotels", search_hotels),
     ("search_activities", search_activities),
     ("get_weather", get_weather),

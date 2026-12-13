@@ -4,7 +4,7 @@ Verifies the POST /trips/{trip_id}/resume API logic and checkpoint continuation.
 """
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from api.routers.trips import router
@@ -27,7 +27,8 @@ def test_resume_endpoint_with_pending_nodes():
     app.state.graph = mock_graph
     
     # 2. Call resume endpoint
-    response = client.post("/trips/test-trip-uuid/resume")
+    with patch("api.routers.trips._update_trip_status", new=AsyncMock()):
+        response = client.post("/trips/test-trip-uuid/resume")
     
     assert response.status_code == 200
     data = response.json()
@@ -52,7 +53,7 @@ def test_resume_endpoint_with_completed_trip():
     assert response.status_code == 200
     data = response.json()
     assert data["resumed"] is False
-    assert "already at a terminal state" in data["message"]
+    assert "Nothing to resume" in data["message"]
     print("✅ Resume Endpoint (Terminal State Guard): Gracefully rejected redundant resumption")
 
 

@@ -12,32 +12,32 @@ from agents.concierge import concierge_node
 
 def test_cs01_total_tool_outage_graceful_handling():
     """CS-01: When all search tools return empty arrays (total outage), system must not crash."""
-    empty_tool_state = {
-        "trip_id": "test-outage",
-        "flights": [],
-        "trains": [],
-        "hotels": [],
-        "activities": [],
-        "weather": {},
-        "normalized_input": {
-            "destination": "Goa, India",
-            "budget": 20000,
-            "num_travelers": 2
-        }
-    }
-    
-    # Validator with empty itinerary should validate without uncaught exceptions
     empty_itinerary = {
         "days": [],
         "cost_breakdown": {"transport": 0.0, "lodging": 0.0, "activities": 0.0, "total": 0.0},
         "chosen_hotel": None,
-        "chosen_flights": [],
-        "chosen_trains": []
+        "chosen_transport": [],
     }
-    
-    validated = validator_node({"itinerary": empty_itinerary, "budget_analysis": {"selected_tier": "tight"}})
+
+    validated = validator_node({
+        "trip_id": "test-outage",
+        "flights": [],
+        "hotels": [],
+        "activities": [],
+        "normalized_input": {
+            "destination": "Goa, India",
+            "origin_city": "Mumbai, India",
+            "start_date": "2026-11-10",
+            "end_date": "2026-11-11",
+            "budget": 20000,
+            "num_travelers": 2,
+        },
+        "itinerary": empty_itinerary,
+        "budget_analysis": {"budget": 20000},
+    })
     assert "itinerary" in validated
     assert validated["itinerary"]["cost_breakdown"]["total"] == 0.0
+    assert len(validated["itinerary"]["days"]) == 2
     print("✅ CS-01 (Total Tool Outage): Handled gracefully without crash")
 
 
@@ -64,60 +64,108 @@ def test_cs02_extreme_budget_starvation():
 
 
 def test_cs04_midnight_new_year_rollover():
-    """CS-04: Transit departing Dec 31 at 23:35 and arriving Jan 01 at 05:40 next day."""
+    """CS-04: Red-eye flight departing Dec 31 at 23:35 and arriving Jan 01 at 05:40 next day."""
     itinerary_with_midnight = {
+        "chosen_transport": [{"flight_id": "F-OUT", "leg": "outbound"}],
+        "chosen_hotel": None,
         "days": [
             {
-                "day_number": 1,
                 "date": "2026-12-31",
                 "events": [
-                    {"time": "23:35", "title": "Night Express Departure", "type": "transport", "cost": 1500.0},
-                    {"time": "18:00", "title": "Dinner at Station", "type": "activity", "cost": 300.0}
-                ]
+                    {"time": "18:00", "title": "Dinner at Lounge", "type": "activity"},
+                ],
             },
             {
-                "day_number": 2,
                 "date": "2027-01-01",
                 "events": [
-                    {"time": "12:00", "title": "Lunch", "type": "activity", "cost": 400.0},
-                    {"time": "05:40", "title": "Train Arrival", "type": "transport", "cost": 0.0}
-                ]
+                    {"time": "12:00", "title": "Lunch", "type": "activity"},
+                ],
+            },
+        ],
+    }
+
+    validated = validator_node({
+        "trip_id": "test-midnight",
+        "normalized_input": {
+            "destination": "Goa, India",
+            "origin_city": "Mumbai, India",
+            "start_date": "2026-12-31",
+            "end_date": "2027-01-01",
+            "num_travelers": 1,
+        },
+        "flights": [
+            {
+                "flight_id": "F-OUT",
+                "direction": "outbound",
+                "airline": "IndiGo",
+                "flight_number": "6E-901",
+                "departure_time": "2026-12-31 23:35",
+                "arrival_time": "2027-01-01 05:40",
+                "price": 4500.0,
             }
         ],
-        "cost_breakdown": {"transport": 1500.0, "lodging": 0.0, "activities": 700.0, "total": 2200.0}
-    }
-    
-    validated = validator_node({"itinerary": itinerary_with_midnight})
+        "itinerary": itinerary_with_midnight,
+    })
     day1_events = validated["itinerary"]["days"][0]["events"]
     day2_events = validated["itinerary"]["days"][1]["events"]
-    
-    # Events must be chronologically sorted within each day!
-    assert day1_events[0]["time"] == "18:00"
-    assert day1_events[1]["time"] == "23:35"
-    assert day2_events[0]["time"] == "05:40"
-    assert day2_events[1]["time"] == "12:00"
+
+    assert [ev["time"] for ev in day1_events] == ["18:00", "23:35"]
+    assert [ev["time"] for ev in day2_events] == ["12:00"]
+    assert validated["itinerary"]["cost_breakdown"]["transport"] == 4500.0
     print("✅ CS-04 (Midnight / New Year Rollover): Chronological monotonicity verified (100%)")
 
 
 def test_cs05_same_day_micro_trip_zero_lodging():
-    """CS-05: Same-day trip (arrive 07:00, depart 21:00) with 0 hotel nights."""
+    """CS-05: Same-day trip (arrive 08:30, depart 21:00) with 0 hotel nights."""
     same_day_itinerary = {
-        "days": [
-            {
-                "day_number": 1,
-                "date": "2026-11-25",
-                "events": [
-                    {"time": "07:00", "title": "Flight Arrival", "type": "transport", "cost": 4000.0},
-                    {"time": "10:00", "title": "Business Meeting", "type": "activity", "cost": 0.0},
-                    {"time": "21:00", "title": "Return Flight", "type": "transport", "cost": 4200.0}
-                ]
-            }
+        "chosen_transport": [
+            {"flight_id": "F-OUT", "leg": "outbound"},
+            {"flight_id": "F-RET", "leg": "return"},
         ],
         "chosen_hotel": None,
-        "cost_breakdown": {"transport": 8200.0, "lodging": 0.0, "activities": 0.0, "total": 8200.0}
+        "days": [
+            {
+                "date": "2026-11-25",
+                "events": [
+                    {"time": "10:00", "title": "Business Meeting", "type": "activity"},
+                ],
+            }
+        ],
     }
-    
-    validated = validator_node({"itinerary": same_day_itinerary})
+
+    validated = validator_node({
+        "trip_id": "test-micro",
+        "normalized_input": {
+            "destination": "Bengaluru, India",
+            "origin_city": "Mumbai, India",
+            "start_date": "2026-11-25",
+            "end_date": "2026-11-25",
+            "num_travelers": 1,
+        },
+        "flights": [
+            {
+                "flight_id": "F-OUT",
+                "direction": "outbound",
+                "airline": "IndiGo",
+                "flight_number": "6E-101",
+                "departure_time": "2026-11-25 07:00",
+                "arrival_time": "2026-11-25 08:30",
+                "price": 4000.0,
+            },
+            {
+                "flight_id": "F-RET",
+                "direction": "return",
+                "airline": "IndiGo",
+                "flight_number": "6E-102",
+                "departure_time": "2026-11-25 21:00",
+                "arrival_time": "2026-11-25 22:30",
+                "price": 4200.0,
+            },
+        ],
+        "itinerary": same_day_itinerary,
+    })
+    day_events = validated["itinerary"]["days"][0]["events"]
+    assert [ev["time"] for ev in day_events] == ["07:00", "10:00", "21:00"]
     assert validated["itinerary"]["cost_breakdown"]["lodging"] == 0.0
     assert validated["itinerary"]["cost_breakdown"]["total"] == 8200.0
     print("✅ CS-05 (Same-Day Micro Trip): Zero-lodging math exact and passed")

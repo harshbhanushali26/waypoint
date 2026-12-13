@@ -8,8 +8,22 @@ max_tokens / reasoning_effort / temperature are set on the ChatGroq object itsel
 Binding them and then calling with_structured_output() silently drops them.
 """
 
+import logging
+import time
+import groq
+import httpx
+from tenacity import (
+    before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
 from langchain_groq import ChatGroq
 from core.config import settings
+from core.byok import get_api_key
+
+logger = logging.getLogger(__name__)
 
 MODEL_FAST = "openai/gpt-oss-20b"
 MODEL_REASONING = "openai/gpt-oss-120b"
@@ -27,12 +41,20 @@ AGENT_MAX_TOKENS: dict = {
 
 DEFAULT_TEMPERATURE = {"fast": 0.2, "reasoning": 0.4}
 
+_TRANSIENT_LLM_ERRORS = (
+    groq.RateLimitError,
+    groq.APIConnectionError,
+    groq.InternalServerError,
+    httpx.TimeoutException,
+    httpx.ConnectError,
+)
+
 
 def _build_llm(tier: str, max_tokens, reasoning_effort, temperature) -> ChatGroq:
     is_reasoning = tier in ("reasoning", "120b")
     return ChatGroq(
         model=MODEL_REASONING if is_reasoning else MODEL_FAST,
-        api_key=settings.groq_api_key,
+        api_key=get_api_key("groq", settings.groq_api_key),
         max_tokens=max_tokens,
         reasoning_effort=reasoning_effort or "low",
         temperature=(
@@ -68,3 +90,46 @@ def get_structured_llm(
         method="json_schema",
         include_raw=include_raw,
     )
+
+
+def _log_usage(response, agent_name: str, elapsed_s: float, log) -> None:
+    target_log = log or logger
+    raw = response.get("raw") if isinstance(response, dict) else None
+    usage = getattr(raw, "usage_metadata", None) or {}
+    in_tok = usage.get("input_tokens", "?")
+    out_tok = usage.get("output_tokens", "?")
+    tot_tok = usage.get("total_tokens", "?")
+    target_log.info(
+        "%s LLM call: %.2fs (tokens in=%s out=%s total=%s)",
+        agent_name, elapsed_s, in_tok, out_tok, tot_tok,
+    )
+
+
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=2, min=2, max=16),
+    retry=retry_if_exception_type(_TRANSIENT_LLM_ERRORS),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+    reraise=True,
+)
+def invoke_structured(runnable, messages: list[dict], *, agent_name: str = "llm", log=None):
+    """Sync structured LLM invocation with backoff retry and token/latency logging."""
+    t0 = time.monotonic()
+    response = runnable.invoke(messages)
+    _log_usage(response, agent_name, time.monotonic() - t0, log)
+    return response
+
+
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=2, min=2, max=16),
+    retry=retry_if_exception_type(_TRANSIENT_LLM_ERRORS),
+    before_sleep=before_sleep_log(logger, logging.WARNING),
+    reraise=True,
+)
+async def ainvoke_structured(runnable, messages: list[dict], *, agent_name: str = "llm", log=None):
+    """Async structured LLM invocation with backoff retry and token/latency logging."""
+    t0 = time.monotonic()
+    response = await runnable.ainvoke(messages)
+    _log_usage(response, agent_name, time.monotonic() - t0, log)
+    return response

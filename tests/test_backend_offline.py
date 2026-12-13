@@ -82,43 +82,6 @@ class TestWaypointSchemasAndHelpers(unittest.TestCase):
         self.assertEqual(correct_total, buggy_total * num_travelers)
 
 
-# --- 2. TRAIN STATION CODE PRESERVATION TESTS ---
-class TestTrainStationPreservation(unittest.TestCase):
-    """Verifies that station names (e.g. 'New Delhi') are kept alongside codes ('NDLS')."""
-
-    def test_station_field_filtering_preserves_readable_names(self):
-        """Check that tool filtering does not delete departure_station_name or arrival_station_name."""
-        raw_train_api_item = {
-            "train_number": "12952",
-            "train_name": "MUMBAI RAJDHANI",
-            "from_station_code": "NDLS",
-            "from_station_name": "New Delhi",
-            "to_station_code": "MMCT",
-            "to_station_name": "Mumbai Central",
-            "departure_time": "16:55",
-            "arrival_time": "08:35",
-            "duration": "15h 40m",
-            "totalFare": 2800,
-            "classes": ["3A", "2A", "1A"],
-            "unwanted_internal_debug_blob": {"x": 123},
-        }
-
-        _ALLOWED_KEYS = {
-            "train_number", "train_name",
-            "from_station_code", "from_station_name",
-            "to_station_code", "to_station_name",
-            "departure_time", "arrival_time",
-            "duration", "totalFare", "classes"
-        }
-
-        filtered = {k: v for k, v in raw_train_api_item.items() if k in _ALLOWED_KEYS}
-
-        self.assertIn("from_station_name", filtered)
-        self.assertEqual(filtered["from_station_name"], "New Delhi")
-        self.assertIn("to_station_name", filtered)
-        self.assertEqual(filtered["to_station_name"], "Mumbai Central")
-        self.assertNotIn("unwanted_internal_debug_blob", filtered)
-
 
 # --- 3. MOCKED AGENT PIPELINE TESTS (ZERO API TOKENS) ---
 class TestMockedAgentExecution(unittest.IsolatedAsyncioTestCase):

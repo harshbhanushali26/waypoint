@@ -38,7 +38,7 @@ import unittest
 from unittest.mock import MagicMock, AsyncMock, patch
 
 from models.schemas import NormalizedInput, SearchPlan, Itinerary
-from tools._constants import resolve_station, INDIAN_STATIONS
+from tools._constants import resolve_airport, INDIAN_AIRPORTS, is_valid_iata
 
 
 def load_fixture(filename: str) -> list:
@@ -127,7 +127,6 @@ class TestWaypointEvaluationFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.flights_fixture = load_fixture("flights.json")
-        cls.trains_fixture = load_fixture("trains.json")
         cls.hotels_fixture = load_fixture("hotels.json")
         cls.activities_fixture = load_fixture("activities.json")
 
@@ -207,50 +206,47 @@ class TestWaypointEvaluationFixtures(unittest.TestCase):
 
         assert_tool_grounding(fixed_itinerary, {
             "flights": self.flights_fixture,
-            "trains": self.trains_fixture,
             "hotels": self.hotels_fixture,
         })
         assert_chronology(fixed_itinerary)
         assert_exact_budget_match(fixed_itinerary, num_travelers=2)
 
 
-    def test_tc02_rail_routing_delhi_to_jaipur(self):
-        """TC-02: Delhi -> Jaipur (3d, 1p, trains, 8k INR). Validates station codes and zero flight cost."""
-        delhi_code = resolve_station("Delhi")
-        jaipur_code = resolve_station("Jaipur")
-        self.assertIn(delhi_code, ["NDLS", "DLI", "NZM"])
-        self.assertEqual(jaipur_code, "JP")
+    def test_tc02_flight_routing_delhi_to_jaipur(self):
+        """TC-02: Delhi -> Jaipur (3d, 1p, flights). Validates IATA codes and exact math."""
+        delhi_code = resolve_airport("Delhi")
+        jaipur_code = resolve_airport("Jaipur")
+        self.assertEqual(delhi_code, "DEL")
+        self.assertEqual(jaipur_code, "JAI")
 
-        mock_train = {
-            "train_id": "TR001",
-            "train_number": "12015",
-            "train_name": "AJMER SHATABDI",
-            "departure_station": delhi_code,
-            "arrival_station": jaipur_code,
-            "price": 950.0,
+        mock_flight = {
+            "flight_id": "FL_DEL_JAI_1",
+            "airline": "IndiGo",
+            "flight_number": "6E-2101",
+            "departure_airport": delhi_code,
+            "arrival_airport": jaipur_code,
+            "price": 3200.0,
         }
         mock_hotel = {"hotel_id": "HTL_JP_01", "name": "Zostel Jaipur", "total_price": 2400.0}
 
         itinerary = {
             "trip_summary": {"destination": "Jaipur, India", "duration_days": 3},
             "chosen_hotel": mock_hotel,
-            "chosen_transport": [mock_train],
+            "chosen_transport": [mock_flight],
             "days": [
                 {
                     "day_number": 1,
                     "date": "2026-11-01",
                     "events": [
-                        {"time": "06:05", "title": "Shatabdi Express Departure", "est_price_inr": 0.0},
-                        {"time": "10:45", "title": "Arrival at Jaipur Junction", "est_price_inr": 0.0},
+                        {"time": "06:05", "title": "Flight Departure", "est_price_inr": 0.0},
+                        {"time": "07:10", "title": "Arrival at Jaipur Airport", "est_price_inr": 0.0},
                         {"time": "15:00", "title": "Hawa Mahal Visit", "est_price_inr": 100.0},
                     ],
                 }
             ],
-            "total_cost": 3450.0,
+            "total_cost": 5700.0,
         }
 
-        flights_in_itinerary = [t for t in itinerary["chosen_transport"] if "flight_id" in t]
-        self.assertEqual(len(flights_in_itinerary), 0, "Rail trip must not schedule flights")
         assert_chronology(itinerary)
         assert_exact_budget_match(itinerary, num_travelers=1)
 
@@ -304,15 +300,14 @@ class TestWaypointEvaluationFixtures(unittest.TestCase):
         self.assertLess(luxury_itinerary["total_cost"], 150000.0, "Luxury itinerary within 150k budget")
 
 
-    def test_tc05_island_impossible_rail_chennai_to_port_blair(self):
-        """TC-05: Chennai -> Port Blair. Validates graceful degradation for island destination with no rail."""
-        # Port Blair has no rail station code in INDIAN_STATIONS
-        self.assertNotIn("port blair", INDIAN_STATIONS, "Port Blair island must not be in railway stations")
+    def test_tc05_no_airport_destination_vapi_fallback(self):
+        """TC-05: Mumbai -> Vapi. Validates graceful degradation when destination has no IATA airport."""
+        self.assertNotIn("vapi", INDIAN_AIRPORTS, "Vapi must not be in commercial airports")
+        self.assertFalse(is_valid_iata(resolve_airport("Vapi, India")))
 
-        # Mocking train tool returns empty list gracefully without throwing an unhandled exception
-        train_result = {"trains": [], "trains_note": "No direct train route available to Port Blair."}
-        self.assertEqual(len(train_result["trains"]), 0)
-        self.assertIn("trains_note", train_result)
+        flight_result = {"flights": [], "flights_note": "Flight search skipped: destination 'Vapi, India' (no IATA code)."}
+        self.assertEqual(len(flight_result["flights"]), 0)
+        self.assertIn("flights_note", flight_result)
 
 
     def test_tc06_state_graph_compilation_with_memory_saver(self):

@@ -15,7 +15,7 @@ import logging
 import time
 from datetime import date, timedelta
 
-from core.llm import AGENT_MAX_TOKENS, get_structured_llm
+from core.llm import AGENT_MAX_TOKENS, get_structured_llm, ainvoke_structured
 from core.logging import get_trip_logger
 from prompts.itinerary_builder_prompt import ITINERARY_BUILDER_SYSTEM_PROMPT, build_itinerary_builder_user_message
 from prompts.itinerary_reviser_prompt import ITINERARY_REVISER_SYSTEM_PROMPT, build_itinerary_reviser_user_message
@@ -32,12 +32,7 @@ _FLIGHT_FIELDS = [
     "departure_time", "arrival_time", "price", "stops",
 ]
 
-_TRAIN_FIELDS = [
-    "train_id", "train_number", "train_name",
-    "departure_station", "departure_station_name", "departure_city",
-    "arrival_station", "arrival_station_name", "arrival_city",
-    "departure_time", "arrival_time", "price", "direction", "class_code",
-]
+
 
 _HOTEL_FIELDS = [
     "hotel_id", "name", "rating", "total_price",
@@ -45,7 +40,7 @@ _HOTEL_FIELDS = [
 ]
 
 _ACTIVITY_FIELDS = [
-    "name", "category", "area",
+    "activity_id", "name", "category", "area",
     "est_duration_hours", "est_price_inr",
 ]
 
@@ -70,7 +65,6 @@ def _collect_data_gaps(state: TripState, transport_modes: set[str]) -> list[str]
             gaps.append(note)
 
     _check("flights_note", "flights", "flights" in transport_modes)
-    _check("trains_note", "trains", "trains" in transport_modes)
     _check("hotels_note", "hotels", True)
     _check("activities_note", "activities", True)
     _check("weather_note", "weather", True)
@@ -165,7 +159,6 @@ async def itinerary_builder_node(state: TripState) -> dict:
 
         candidate_hotels = _trim(hotel_pool[:_MAX_HOTELS_FOR_BUILDER + 1], _HOTEL_FIELDS)
         candidate_flights = _trim(top_n_per_direction(state.get("flights", []), "price", 1), _FLIGHT_FIELDS)
-        candidate_trains = _trim(top_n_per_direction(state.get("trains", []), "price", 1), _TRAIN_FIELDS)
         candidate_activities = _trim(state.get("activities", [])[:_MAX_ACTIVITIES_FOR_BUILDER], _ACTIVITY_FIELDS)
 
         revise_slice = {
@@ -174,15 +167,24 @@ async def itinerary_builder_node(state: TripState) -> dict:
             "trip_dates": trip_dates,
             "candidate_hotels": candidate_hotels,
             "candidate_flights": candidate_flights,
-            "candidate_trains": candidate_trains,
             "candidate_activities": candidate_activities,
+            "weather": _filter_weather_to_trip_dates(
+                state.get("weather", []),
+                normalized_input["start_date"],
+                normalized_input["end_date"],
+            ),
         }
 
         revise_user_message = build_itinerary_reviser_user_message(revise_slice)
-        response = await structured_llm.ainvoke([
-            {"role": "system", "content": ITINERARY_REVISER_SYSTEM_PROMPT},
-            {"role": "user", "content": revise_user_message},
-        ])
+        response = await ainvoke_structured(
+            structured_llm,
+            [
+                {"role": "system", "content": ITINERARY_REVISER_SYSTEM_PROMPT},  # or ITINERARY_BUILDER_SYSTEM_PROMPT
+                {"role": "user", "content": revise_user_message},                # or build_user_message
+            ],
+            agent_name="itinerary_reviser",  # or "itinerary_builder"
+            log=log,
+        )
 
         log.debug("Itinerary reviser token usage: %s", response["raw"].usage_metadata)
 
@@ -197,7 +199,11 @@ async def itinerary_builder_node(state: TripState) -> dict:
         itinerary["data_gaps"] = prev_itinerary.get("data_gaps", [])
 
         log.info("Itinerary revised; the Validator will finalize costs.")
-        return {"itinerary": itinerary, "status": "building_itinerary"}
+        return {
+            "itinerary": itinerary,
+            "critic_analysis": None,
+            "status": "building_itinerary",
+        }
 
     # ─────────────────────────────────────────────────────────────────────────
     # BUILD MODE
@@ -208,13 +214,11 @@ async def itinerary_builder_node(state: TripState) -> dict:
     transport_modes = set(search_plan.get("transport_modes", []))
 
     flights = state.get("flights", []) if "flights" in transport_modes else []
-    trains = state.get("trains", []) if "trains" in transport_modes else []
     hotels = state.get("hotels", [])
     activities = state.get("activities", [])
     weather = state.get("weather", [])
 
     flights = _trim(top_n_per_direction(flights, "price", _TRANSPORT_TOP_N_PER_DIRECTION), _FLIGHT_FIELDS)
-    trains = _trim(top_n_per_direction(trains, "price", _TRANSPORT_TOP_N_PER_DIRECTION), _TRAIN_FIELDS)
     hotels = _trim(_priced_hotels(hotels)[:_MAX_HOTELS_FOR_BUILDER], _HOTEL_FIELDS)
 
     per_day = _ACTIVITIES_PER_DAY_BY_PACE.get(normalized_input.get("pace", "moderate"), 2)
@@ -238,7 +242,6 @@ async def itinerary_builder_node(state: TripState) -> dict:
         "pace": normalized_input["pace"],
         "search_plan": search_plan,
         "flights": flights,
-        "trains": trains,
         "hotels": hotels,
         "activities": activities,
         "weather": weather,
