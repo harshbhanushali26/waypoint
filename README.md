@@ -1,10 +1,21 @@
 # Waypoint
 
-**Every Great Journey Starts with a Waypoint.**
+[![CI](https://github.com/harshbhanushali26/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/harshbhanushali26/waypoint/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?style=flat-square)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-Waypoint is a multi-agent trip planner for domestic air travel in India. You describe a trip (destination, dates, party size, budget, interests, pace) and a LangGraph pipeline searches live flights, hotels, activities, and weather, checks the plan against your budget, and builds a day-by-day itinerary. You then refine it through a chat-based review loop before approving it.
+Stateful multi-agent trip planner for domestic air travel in India—built with LangGraph parallel tool execution, deterministic cost validation, and PostgreSQL human-in-the-loop checkpointing.
+
+You describe a trip (destination, dates, party size, budget, interests, pace) and the pipeline searches live flights, hotels, activities, and weather, checks the plan against your budget, and builds a day-by-day itinerary. You then refine it through a chat-based review loop before approving it.
 
 Built with LangGraph, FastAPI, PostgreSQL, Docker, and Groq-hosted open-weight models (`gpt-oss-20b`, `gpt-oss-120b`).
+
+<!-- Replace with a 15–30s demo GIF or 2 screenshots (review chat + itinerary/Leaflet map)
+![Waypoint Demo](docs/demo.gif)
+-->
 
 ---
 
@@ -38,7 +49,9 @@ flowchart TD
 
     R -- approved --> Z[Finalize]
     R -- edit requested --> K[Critic<br/>gpt-oss-120b]
-    K -- targeted re-run --> P
+    K -. "re-plan" .-> P
+    K -. "revise schedule" .-> I
+    K -. "re-fetch" .-> F & H & A & W
 ```
 
 ### Pipeline Stages
